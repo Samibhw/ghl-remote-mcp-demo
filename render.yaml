@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: ghl-remote-mcp-demo
+    runtime: node
+    plan: free
+    buildCommand: pnpm install --frozen-lockfile && pnpm run build
+    startCommand: pnpm start
+    healthCheckPath: /health
+    envVars:
+      - key: MCP_API_KEY
+        generateValue: true
+      - key: GHL_LOCATION_ID
+        sync: false
+      - key: BEARER_TOKEN_BEARERAUTH
+        sync: false
+      - key: BEARER_TOKEN_BEARER
+        sync: false
