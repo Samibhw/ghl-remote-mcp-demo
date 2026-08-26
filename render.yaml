@@ -3,7 +3,7 @@ services:
     name: ghl-remote-mcp-demo
     runtime: node
     plan: free
-    buildCommand: pnpm install --frozen-lockfile && pnpm run build
+    buildCommand: pnpm install --prod --frozen-lockfile
     startCommand: pnpm start
     healthCheckPath: /health
     envVars:
