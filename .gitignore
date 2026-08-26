@@ -8,6 +8,8 @@ dist
 build
 !build/
 !build/index.js
+build/*.d.ts
+build/*.map
 logs
 *.log
 npm-debug.log*
