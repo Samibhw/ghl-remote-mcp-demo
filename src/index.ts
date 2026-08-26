@@ -71,6 +71,18 @@ function assertLocationIsolation(value: unknown): void {
   }
 }
 
+function applyConfiguredLocationId(value: unknown): void {
+  const configuredLocationId = process.env.GHL_LOCATION_ID;
+  if (!configuredLocationId || !value || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value as JsonObject)) {
+    if ((key === 'locationId' || key === 'altId') && child === 'server-scoped') {
+      (value as JsonObject)[key] = configuredLocationId;
+    } else {
+      applyConfiguredLocationId(child);
+    }
+  }
+}
+
 function createMcpServer(): Server {
   const server = new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -93,14 +105,27 @@ function createMcpServer(): Server {
       return { content: [{ type: 'text', text: `Unknown tool requested: ${toolName}` }], isError: true };
     }
     try {
-      assertLocationIsolation(toolArgs ?? {});
-      return await executeApiTool(toolName, toolDefinition, toolArgs ?? {}, securitySchemes);
+      const scopedArgs = JSON.parse(JSON.stringify(toolArgs ?? {}));
+      applyConfiguredLocationId(scopedArgs);
+      assertLocationIsolation(scopedArgs);
+      return await executeApiTool(toolName, toolDefinition, scopedArgs, securitySchemes);
     } catch (error) {
       return { content: [{ type: 'text', text: error instanceof Error ? error.message : 'Request rejected.' }], isError: true };
     }
   });
   return server;
 }
+
+const SHOWCASE_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GHL MCP | Integration Showcase</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#07111f;color:#e6edf7;font:16px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}.wrap{max-width:980px;margin:0 auto;padding:52px 24px}.eyebrow{color:#67e8f9;font-weight:700;letter-spacing:.12em;font-size:.76rem;text-transform:uppercase}.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:28px;border-bottom:1px solid #21304a;padding-bottom:35px}h1{font-size:clamp(2.2rem,5vw,4rem);line-height:1.03;margin:10px 0 15px}.muted{color:#aab8ce;max-width:650px}.pill{white-space:nowrap;background:#12392f;color:#8df2c5;border:1px solid #286449;padding:7px 11px;border-radius:99px;font-weight:700;font-size:.82rem}.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:20px;margin-top:28px}.card{background:#0d1a2d;border:1px solid #21304a;border-radius:16px;padding:24px;box-shadow:0 12px 30px #0002}h2{font-size:1.15rem;margin:0 0 15px}label{display:block;font-size:.84rem;color:#aab8ce;margin:14px 0 6px}input{width:100%;border:1px solid #30405b;border-radius:9px;background:#07111f;color:#fff;padding:12px;font:inherit}button{margin-top:17px;border:0;border-radius:9px;background:#22c5d9;color:#04212b;padding:12px 16px;font:700 15px inherit;cursor:pointer}button:hover{background:#67e8f9}.tools{padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;list-style:none}.tools li{font-size:.87rem;background:#13233a;padding:8px 10px;border-radius:7px;color:#cbd8e9}pre{min-height:260px;max-height:450px;overflow:auto;margin:0;padding:15px;border-radius:9px;background:#050b14;color:#b7f7d5;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}.notice{font-size:.84rem;color:#aab8ce;margin:12px 0 0}@media(max-width:700px){.hero,.grid{display:block}.pill{display:inline-block;margin-top:18px}.grid .card{margin-top:18px}}
+</style></head><body><main class="wrap"><section class="hero"><div><div class="eyebrow">GoHighLevel × AI integration</div><h1>Remote MCP<br>Showcase</h1><p class="muted">A secure, account-scoped CRM integration layer. This demonstration intentionally permits read-only retrieval while keeping write actions under human approval.</p></div><div class="pill">● Service live</div></section><section class="grid"><div class="card"><h2>Live contact lookup</h2><p class="muted">Use a test contact only. Your access key stays in this browser session and is never displayed in the page.</p><label for="key">MCP access key</label><input id="key" type="password" autocomplete="off" placeholder="Paste your private MCP access key"><label for="query">Test contact name or email</label><input id="query" autocomplete="off" placeholder="e.g. Demo Contact"><button id="run">Search authorized GHL account</button><p class="notice" id="status">Ready to connect.</p></div><div class="card"><h2>Enabled demo modules</h2><ul class="tools"><li>Contact search</li><li>Contact details</li><li>Opportunity search</li><li>Opportunity details</li><li>Conversations</li><li>Calendar events</li><li>Appointments</li><li>Notes</li></ul><p class="notice">Sub-account isolation and read-only permissions are enforced server-side.</p></div><div class="card" style="grid-column:1/-1"><h2>Result</h2><pre id="result">No request made yet.</pre></div></section></main><script>
+const out=document.querySelector('#result'),status=document.querySelector('#status');
+async function request(body,key,session){const r=await fetch('/mcp',{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream','authorization':'Bearer '+key,...(session?{'mcp-session-id':session}:{})},body:JSON.stringify(body)});const data=await r.json().catch(()=>({error:'Invalid response'}));if(!r.ok)throw new Error(data.error||'Request failed');return {data,session:r.headers.get('mcp-session-id')||session}}
+document.querySelector('#run').onclick=async()=>{const key=document.querySelector('#key').value.trim(),query=document.querySelector('#query').value.trim();if(!key||!query){status.textContent='Enter your private MCP key and a test contact.';return}try{status.textContent='Connecting to the remote MCP…';let r=await request({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'GHL MCP Showcase',version:'1.0'}}},key);if(!r.session)throw new Error('MCP session was not created');status.textContent='Searching the authorized GHL sub-account…';r=await request({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'search-contacts-advanced',arguments:{Version:'2021-07-28',requestBody:{locationId:'server-scoped',query,limit:10}}}},key,r.session);out.textContent=JSON.stringify(r.data,null,2);status.textContent='Live request completed.'}catch(e){out.textContent=String(e.message||e);status.textContent='Request failed — confirm the key and use a permitted test record.'}}
+</script></body></html>`;
 
 /**
  * Map of tool definitions by name
@@ -5176,6 +5201,7 @@ async function main() {
       }
     };
     app.get('/health', (_req, res) => res.json({ status: 'ok', service: SERVER_NAME, version: SERVER_VERSION }));
+    app.get('/showcase', (_req, res) => res.type('html').send(SHOWCASE_HTML));
     app.get('/', (_req, res) => res.json({ service: 'GoHighLevel Remote MCP Demo', endpoint: '/mcp', auth: 'Bearer MCP_API_KEY' }));
     app.options('/mcp', (_req, res) => res.sendStatus(204));
     app.post('/mcp', authorize, mcpHandler);
